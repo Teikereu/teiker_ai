@@ -63,7 +63,7 @@ IMAGE_CD = {}
 IMAGE_COOLDOWN = 25
 TICKET_ACTIONS = {"create_ticket", "close_ticket"}
 MAX_REPLY = 1900
-BUILD = "2026-12-14-draw"
+BUILD = "2026-12-14-draw3"
 
 
 LOG_KEEP_DAYS = int(os.environ.get("LOG_KEEP_DAYS", "7") or 7)
@@ -554,11 +554,25 @@ def is_draw_request(text):
     return True
 
 
+DRAW_NOISE_RE = re.compile(
+    r"(?<![\wа-яё])(бро|брат|братан|пожалуйста|плиз|мне|меня|давай|ну|же|"
+    r"нарису\w*|сгене\w*|сгенир\w*|изобраз\w*|сделай|сделайте|создай|создайте|"
+    r"сгенерировать|нарисовать|картинку|картинка|изображение|фото)(?![\wа-яё])",
+    re.IGNORECASE,
+)
+
+
 def draw_prompt(text):
     original = (text or "").strip()
-    out = DRAW_CLEAN_RE.sub("", original).strip(" .,:;-—")
-    if len(out) < 4:
+    out = DRAW_CLEAN_RE.sub("", original)
+    out = DRAW_NOISE_RE.sub(" ", out)
+    out = re.sub(r"\s+", " ", out).strip(" .,:;-—")
+    out = re.sub(r"^(?:в|на|для|про)\s+", "", out, flags=re.IGNORECASE)
+    if len(out) < 3:
         out = "красивая художественная картинка: " + original
+    if len(out) < 30 and not re.search(r"(логотип|баннер|аватар|постер|обложк|арт|значок|иконк)",
+                                       out, re.IGNORECASE):
+        out += ", детализированное изображение, хорошее освещение"
     return out
 
 
@@ -973,6 +987,30 @@ async def ask_mistral(session, messages, system=None):
     if tried == 0:
         return None, "Все модели сейчас на паузе. Попробуй через пару минут."
     return None, last_error or "Модель недоступна."
+
+
+TRANSLATE_IMAGE_SYSTEM = (
+    "Translate the user's image description into English for an image generation model. "
+    "Keep all visual details. Reply with the English prompt only, no quotes, no explanations.")
+
+
+async def to_english(session, text):
+    prof = next((p for p in PROFILES if p.get("kind") == "gigachat"), None)
+    if prof:
+        try:
+            token = await gigachat_token(session, prof)
+            if token:
+                status, body, out, headers = await giga_request(
+                    session, prof, prof["model"], [{"role": "user", "content": text}],
+                    TRANSLATE_IMAGE_SYSTEM, token)
+                if status == 200 and out:
+                    return out.strip().strip('"').strip()[:400]
+        except Exception as e:
+            log(f"translate via gigachat failed: {e!r}")
+    out, err = await ask_mistral(session, [{"role": "user", "content": text}], system=TRANSLATE_IMAGE_SYSTEM)
+    if not err and out:
+        return out.strip().strip('"').strip()[:400]
+    return text
 
 
 def can_manage(member):
@@ -2642,7 +2680,9 @@ async def on_message(message: discord.Message):
             prompt = draw_prompt(text)
             async with channel.typing():
                 async with aiohttp.ClientSession() as session:
-                    data, error = await image_gen.generate(session, API_URL, API_KEY, prompt)
+                    en_prompt = await to_english(session, prompt)
+                    log(f"draw: {prompt[:80]!r} -> {en_prompt[:120]!r}")
+                    data, error = await image_gen.generate(session, API_URL, API_KEY, en_prompt)
             if error:
                 await send(error)
                 return
