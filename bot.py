@@ -63,7 +63,7 @@ IMAGE_CD = {}
 IMAGE_COOLDOWN = 25
 TICKET_ACTIONS = {"create_ticket", "close_ticket"}
 MAX_REPLY = 1900
-BUILD = "2026-12-08-dm"
+BUILD = "2026-12-14-draw"
 
 
 LOG_KEEP_DAYS = int(os.environ.get("LOG_KEEP_DAYS", "7") or 7)
@@ -188,15 +188,15 @@ CORRECTION_RE = re.compile(
 REMEMBER_RE = re.compile(r"^\s*(запомни|заучи|в правило|учись)\b[:,]?\s*(.+)$", re.IGNORECASE)
 
 DRAW_VERB_RE = re.compile(
-    r"(?<![\wа-яё])(нарисуй|нарисуйте|сгенерируй|сгенерируйте|изобрази|изобразите|нарисуем|"
+    r"(?<![\wа-яё])(нарису\w*|сгене\w*|сгенир\w*|изобраз\w*|нарисуем|"
     r"сделай|сделайте|создай|создайте|нужен|нужна|нужно|хочу)(?![\wа-яё])",
     re.IGNORECASE,
 )
-DRAW_OBJECT_RE = re.compile(r"(картинк|изображени|пикчу|рисунок|иллюстрац)", re.IGNORECASE)
+DRAW_OBJECT_RE = re.compile(r"(картинк|изображени|пикчу|рисунок|иллюстрац|фото|фотк|снимок|селфи)", re.IGNORECASE)
 DRAW_STRONG_RE = re.compile(r"(логотип|лого\b|аватарк|баннер|обои|постер|наклейк|обложк|арт\b|арт-)", re.IGNORECASE)
 SERVER_WORD_RE = re.compile(r"(канал|роль|категор|сервер)", re.IGNORECASE)
 DRAW_CLEAN_RE = re.compile(
-    r"^(?:\s*(?:нарисуй|нарисуйте|сгенерируй|сгенерируйте|изобрази|изобразите|нарисуем|"
+    r"^(?:\s*(?:нарису\w*|сгене\w*|сгенир\w*|изобраз\w*|нарисуем|"
     r"сделай|сделайте|создай|создайте|пожалуйста|мне|нужен|нужна|нужно|хочу|давай)\b[\s,:.!—-]*)+",
     re.IGNORECASE,
 )
@@ -542,7 +542,7 @@ def looks_like_command(text):
 def is_draw_request(text):
     text = text or ""
     if re.search(
-        r"(?<![\wа-яё])(нарисуй|нарисуйте|сгенерируй|сгенерируйте|изобрази|изобразите|нарисуем)(?![\wа-яё])",
+        r"(?<![\wа-яё])(нарису\w*|сгене\w*|сгенир\w*|изобраз\w*|нарисуем)(?![\wа-яё])",
         text,
         re.IGNORECASE,
     ):
@@ -555,8 +555,11 @@ def is_draw_request(text):
 
 
 def draw_prompt(text):
-    out = DRAW_CLEAN_RE.sub("", text or "").strip()
-    return out or text
+    original = (text or "").strip()
+    out = DRAW_CLEAN_RE.sub("", original).strip(" .,:;-—")
+    if len(out) < 4:
+        out = "красивая художественная картинка: " + original
+    return out
 
 
 def is_weather_request(text):
